@@ -15,6 +15,22 @@ inputs:
     description: 'Token used to read the contribution calendar through the GraphQL API. The default GITHUB_TOKEN is enough.'
     required: false
     default: ${{ github.token }}
+  sources:
+    description: |
+      JSON array of contribution sources to merge per day. When set, github_user_name is ignored.
+      Each item: {"type":"github|gitea|forgejo|codeberg|gitlab","user":"name","baseUrl":"https://...","tokenEnv":"ENV_VAR"}.
+      baseUrl is required for gitea/forgejo and optional for codeberg/gitlab. Tokens are read only from the
+      environment variable named by tokenEnv (defaults: GITHUB_TOKEN, GITEA_TOKEN, FORGEJO_TOKEN, CODEBERG_TOKEN, GITLAB_TOKEN).
+    required: false
+    default: ''
+  timezone:
+    description: 'IANA time zone used to group timestamps into days for Gitea/Forgejo/Codeberg and GitLab sources (default: UTC).'
+    required: false
+    default: ''
+  on_source_error:
+    description: 'What to do when a source fails: fail (default) or warn (log a warning, skip it and render the rest).'
+    required: false
+    default: ''
   outputs:
     description: |
       One output file per line, with options as a query string:
