@@ -20,9 +20,18 @@ Many effects · five palettes · light & dark · one GitHub Action · zero depen
 [![CI](https://github.com/Sur1ive/contribution-fx/actions/workflows/ci.yml/badge.svg)](https://github.com/Sur1ive/contribution-fx/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen.svg)
-[![Stars](https://img.shields.io/github/stars/Sur1ive/contribution-fx?style=social)](https://github.com/Sur1ive/contribution-fx/stargazers)
+[![Stars](https://img.shields.io/github/stars/Patkek/universal-contribution-fx?style=social)](https://github.com/Patkek/universal-contribution-fx/stargazers)
 
 </div>
+
+## Upstream
+
+Based on [Sur1ive/contribution-fx](https://github.com/Sur1ive/contribution-fx) (MIT), original work by Sur1ive.
+
+Added in this repository:
+- merged contribution calendars from GitHub, Gitea, Forgejo/Codeberg and GitLab
+- `sources`, `timezone` and `on_source_error` Action inputs, plus CLI `--source`, `--timezone`, `--on-source-error`
+- tests and documentation for the above
 
 ## Themes
 
@@ -173,7 +182,64 @@ Action inputs:
 | ------------------ | ------------------------------------------------------------- | ----------------------------- |
 | `github_user_name` | Whose graph to render                                         | the repository owner          |
 | `github_token`     | Token for the GraphQL API (the built-in one is enough)        | `${{ github.token }}`         |
+| `sources`          | JSON array of sources to merge per day; overrides `github_user_name` (see [Multiple sources](#multiple-sources)) | — |
+| `timezone`         | IANA time zone for grouping timestamps into days              | `UTC`                         |
+| `on_source_error`  | `fail` aborts the run; `warn` skips the failed source         | `fail`                        |
 | `outputs`          | Files to generate, one per line (see above)                   | `dist/contribution-fx.svg`    |
+
+## Multiple sources
+
+Besides GitHub, you can merge activity from Gitea, Forgejo (including Codeberg) and GitLab into the same 53 × 7 calendar. Counts are summed per day; missing days count as zero.
+
+Use `sources` with a JSON array (when it is set, `github_user_name` is ignored):
+
+```yaml
+- uses: Sur1ive/contribution-fx@v1
+  with:
+    sources: |
+      [
+        {"type":"github","user":"alice"},
+        {"type":"codeberg","user":"alice","tokenEnv":"CODEBERG_TOKEN"},
+        {"type":"gitlab","user":"alice","tokenEnv":"GITLAB_TOKEN"}
+      ]
+    outputs: dist/contribution-fx.svg?theme=circuit
+  env:
+    CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+    GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+```
+
+| Field      | Description |
+| ---------- | ----------- |
+| `type`     | `github`, `gitea`, `forgejo`, `codeberg` (Forgejo hosted at codeberg.org) or `gitlab` |
+| `user`     | Username on that platform (every source may use a different username) |
+| `baseUrl`  | Instance URL; required for `gitea`/`forgejo`, optional for `codeberg`/`gitlab` (defaults: `https://codeberg.org`, `https://gitlab.com`) |
+| `tokenEnv` | Name of the environment variable holding the token. Defaults: `GITHUB_TOKEN`, `GITEA_TOKEN`, `FORGEJO_TOKEN`, `CODEBERG_TOKEN`, `GITLAB_TOKEN`. Literal tokens in the config are rejected. |
+
+In the Action, the `github_token` input is used for GitHub sources that keep the default `GITHUB_TOKEN` `tokenEnv`; other tokens must come from environment variables/secrets.
+
+On the CLI, pass one `--source` per source:
+
+```bash
+node bin/cli.js \
+  --source '{"type":"github","user":"alice"}' \
+  --source '{"type":"codeberg","user":"alice","tokenEnv":"CODEBERG_TOKEN"}' \
+  --timezone Europe/Istanbul --theme circuit -o merged.svg
+node bin/cli.js --demo --source '{"type":"github","user":"alice"}' --source '{"type":"gitlab","user":"bob"}' -o merged.svg
+```
+
+`--timezone` (Action: `timezone`, default `UTC`) groups timestamps into calendar days. `--on-source-error` (Action: `on_source_error`) is `fail` (default) or `warn`: with `warn`, a failed source is reported and skipped and the remaining sources are rendered; if every source fails, the run still fails.
+
+What each platform provides:
+
+- **GitHub** — unchanged: the GraphQL calendar with a token, or the public token-free API.
+- **Gitea / Forgejo / Codeberg** — the official `GET /api/v1/users/{username}/heatmap` endpoint: 15-minute buckets over the last year, grouped into days in the configured `timezone`. With a token, private contributions visible to that token are included.
+- **GitLab** — the official GraphQL `User.contributionCalendar` when the instance supports it (introduced as an experiment in GitLab 19.5) and the token can read the user; otherwise the official `GET /api/v4/users/:username/events` endpoint (public without a token), paginated and grouped by `created_at` in `timezone` using GitLab's contribution-event rules. The events API does not return epic or merge-request events (so counts can be lower than the profile heatmap) and is subject to GitLab's event retention and rate limits. The unofficial `calendar.json` endpoint is not used.
+
+Notes:
+
+- Activity visible on two platforms (for example a mirrored repository) is counted twice; the APIs offer no reliable way to deduplicate.
+- For merged calendars, levels are recomputed from the merged daily counts with the same quartile method.
+- GitHub-only configurations (`github_user_name` / `--user` without `sources` / `--source`) keep the original code path and output.
 
 ## CLI & library
 
@@ -186,7 +252,7 @@ node bin/cli.js --demo --theme fireworks -o fireworks.svg   # offline, demo data
 node bin/cli.js --help
 ```
 
-Without `GITHUB_TOKEN` the CLI uses the token-free [github-contributions-api](https://github.com/grubersjoe/github-contributions-api).
+Without `GITHUB_TOKEN` the CLI uses the token-free [github-contributions-api](https://github.com/grubersjoe/github-contributions-api). For multiple sources see [Multiple sources](#multiple-sources).
 
 The renderer is plain ESM with no Node APIs, so it runs in the browser too (that is how the playground works):
 
@@ -199,7 +265,7 @@ const svg = render(calendar, { theme: 'ripple', palette: 'purple', mode: 'dark' 
 
 ## How it works
 
-1. The action reads your contribution calendar from the GitHub GraphQL API.
+1. The action reads your contribution calendar from the GitHub GraphQL API, or merges several sources per day when `sources` is set.
 2. A theme turns the 53 × 7 grid into SVG plus pure CSS `@keyframes` — no JavaScript, so it plays inside GitHub's image proxy.
 3. Output is deterministic: same graph, same bytes, so the daily job only commits when your graph changed.
 
